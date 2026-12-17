@@ -1,5 +1,6 @@
 .venv/
 .superpowers/
+Lab5/
 __pycache__/
 *.py[cod]
 .env
