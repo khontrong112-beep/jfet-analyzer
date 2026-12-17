@@ -5,6 +5,7 @@
 - **Expected** = คำนวณด้วยมือจากสมการ โดยแทนค่าลงสมการให้เห็นขั้นตอน
   (ไม่นำค่าจากโปรแกรมมาเป็นคำตอบอ้างอิง ตามที่ใบงานห้ามไว้)
 - **Observed** = ผลที่ได้จากการรันโปรแกรมจริง ด้วยคำสั่งที่ระบุไว้ทุกกรณี
+- ชื่อเคส **J1–J6 ตรงตามตาราง Step 7 ของใบงาน Lab 05**
 - หน่วยที่ใช้ตลอด: `mA / kΩ / V` → `mA × kΩ = V` (ไม่แปลงหน่วย)
 - สมการที่ใช้: `ID = IDSS(1 − VGS/VP)²`, `VGS = −ID·RS`,
   `VDS = VDD − ID(RD + RS)`, เงื่อนไข Saturation `VDS ≥ VGS − VP`
@@ -36,7 +37,31 @@ ID @ VGS = 0.000 V = 8.000 mA
 
 ---
 
-## J2 — Transfer ที่ VGS = VP/2
+## J2 — Transfer ที่ VGS = VP (ขอบ Cutoff)
+
+**Input**
+```
+python -m src.cli --idss 8 --vp -4 --vdd 15 --rd 2 --rs 1 --vgs -4
+```
+
+**Expected (คำนวณมือ)**
+```
+ID = 8(1 − (−4)/(−4))²
+   = 8(1 − 1)²
+   = 8(0)²
+   = 0.000 mA                      (ที่ Pinch-off กระแสเข้าใกล้ศูนย์)
+```
+
+**Observed**
+```
+ID @ VGS = -4.000 V = 0.000 mA
+```
+
+**PASS** ✅ — ที่ VGS = VP กระแสเป็นศูนย์ ยังอยู่ในช่วงที่ Shockley ใช้ได้ (ไม่ error)
+
+---
+
+## J3 — Transfer ที่ VGS = −2 V (VP/2)
 
 **Input**
 ```
@@ -57,31 +82,7 @@ ID = 8(1 − (−2)/(−4))²
 ID @ VGS = -2.000 V = 2.000 mA
 ```
 
-**PASS** ✅ — ตรงกับ ¼·IDSS
-
----
-
-## J3 — Transfer ที่ VGS = VP (ขอบ Cutoff)
-
-**Input**
-```
-python -m src.cli --idss 8 --vp -4 --vdd 15 --rd 2 --rs 1 --vgs -4
-```
-
-**Expected (คำนวณมือ)**
-```
-ID = 8(1 − (−4)/(−4))²
-   = 8(1 − 1)²
-   = 8(0)²
-   = 0.000 mA                      (ที่ Pinch-off กระแสเป็นศูนย์)
-```
-
-**Observed**
-```
-ID @ VGS = -4.000 V = 0.000 mA
-```
-
-**PASS** ✅ — ที่ VGS = VP กระแสเป็นศูนย์ ยังอยู่ในช่วงที่ Shockley ใช้ได้ (ไม่ error)
+**PASS** ✅ — แทนค่าด้วย Shockley แล้วตรงกับ ¼·IDSS
 
 ---
 
@@ -163,11 +164,13 @@ WARNING: UNRELIABLE — VDSQ = 0.000 V < VGSQ - VP = 2.000 V; แบบจำล
 ```
 
 **PASS** ✅ — โปรแกรมแสดงตัวเลขแต่ติดป้าย `UNRELIABLE` และ Status ไม่ใช่ Saturation
-(ไม่โชว์ `-0.000` — ปัญห negative zero ที่พบตอนรันจริงถูกแก้แล้ว)
+(ไม่โชว์ `-0.000` — ปัญหา negative zero ที่พบตอนรันจริงถูกแก้แล้ว)
 
 ---
 
-## E1 — Input ผิด: VP เป็นบวก
+## J6 — Input Validation / Model Limit (VP ≥ 0 หรือ VGS > 0)
+
+### J6a — VP เป็นบวก
 
 **Input**
 ```
@@ -188,6 +191,27 @@ exit code = 2, ไม่มีบรรทัด `IDQ` ปรากฏ
 
 **PASS** ✅ — error ภาษาไทย และไม่มีผลลัพธ์ค้าง (Error ≠ result)
 
+### J6b — VGS เป็นบวก
+
+**Input**
+```
+python -m src.cli --idss 8 --vp -4 --vdd 15 --rd 2 --rs 1 --vgs 1
+```
+
+**Expected (ตาม Contract)**
+```
+VGS > 0 อยู่นอกขอบเขต Lab 5 (สมการ Shockley ใช้ได้เฉพาะ VP ≤ VGS ≤ 0)
+VGS = +1 → ปฏิเสธทันที ไม่คำนวณ ไม่มีผลลัพธ์
+```
+
+**Observed**
+```
+ERROR: VGS ต้องไม่มากกว่า 0 V (นอกขอบเขตของ Lab 5)
+```
+exit code = 2, ไม่มีบรรทัด `IDQ` ปรากฏ
+
+**PASS** ✅ — ปฏิเสธ input นอกขอบเขตด้วย error ภาษาไทย และไม่มีผลลัพธ์ค้าง
+
 ---
 
 ## สรุปผล
@@ -195,11 +219,11 @@ exit code = 2, ไม่มีบรรทัด `IDQ` ปรากฏ
 | Case | สิ่งที่ตรวจ | ผล |
 |---|---|---|
 | J1 | ID ที่ VGS = 0 เท่ากับ IDSS | PASS |
-| J2 | ID ที่ VGS = VP/2 เท่ากับ ¼ IDSS | PASS |
-| J3 | ID ที่ VGS = VP เท่ากับ 0 (Cutoff) | PASS |
+| J2 | ID ที่ VGS = VP เข้าใกล้ 0 (Cutoff) | PASS |
+| J3 | ID ที่ VGS = VP/2 เท่ากับ ¼ IDSS | PASS |
 | J4 | Self-bias Q-point + เลือกรากทางฟิสิกส์ + Saturation | PASS |
 | J5 | ตรวจ region เมื่อ VDD ต่ำ → Warning / UNRELIABLE | PASS |
-| E1 | ปฏิเสธ input ผิด (VP ≥ 0) ไม่มีผลลัพธ์ | PASS |
+| J6 | ปฏิเสธ input ผิด (VP ≥ 0 หรือ VGS > 0) ไม่มีผลลัพธ์ | PASS |
 
 **จำนวนกรณี:** 6 (มากกว่าขั้นต่ำ 4 ตามที่ใบงานกำหนด)
 **Unit test:** `python -m unittest discover -s tests -v` → 24 tests OK
