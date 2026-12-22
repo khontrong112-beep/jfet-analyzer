@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lab 06 — FET Bias &amp; Q-Point Analyzer</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='lab06.css') }}">
+</head>
+<body>
+{% macro input_field(name, label, unit, values) -%}
+  <label class="field">
+    <span class="field-label">{{ label }} <span class="unit">[{{ unit }}]</span></span>
+    <input type="text" inputmode="decimal" autocomplete="off" name="{{ name }}" value="{{ values.get(name, '') }}" required>
+  </label>
+{%- endmacro %}
+
+<header class="hero">
+  <div class="shell">
+    <p class="overline">ENG29 2121 · Lab 06</p>
+    <h1>FET Bias &amp; Q-Point Analyzer</h1>
+    <p class="hero-sub">วิเคราะห์ DC Operating Point ของ N-channel FET 3 ตระกูล × 9 วงจร EE01–EE09 ด้วย Forward-Active Approximation</p>
+  </div>
+</header>
+
+<main class="shell">
+  <section class="card selector-card" aria-label="เลือกโหมดการวิเคราะห์">
+    <div class="selector-row">
+      <span class="selector-label">ชนิด FET</span>
+      <nav class="mode-group" aria-label="เลือกชนิด FET">
+        {% for link in device_links %}
+          <a class="mode-link{% if link.device == device %} active{% endif %}"
+             href="{{ link.url }}">{{ link.label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+    <div class="selector-row">
+      <span class="selector-label">วงจรไบอัส</span>
+      <nav class="mode-group" aria-label="เลือกวงจรไบอัส">
+        {% for link in bias_links %}
+          <a class="mode-link{% if link.bias == bias %} active{% endif %}"
+             href="{{ link.url }}">{{ link.label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+    <div class="selector-row">
+      <span class="selector-label">ชุดอ้างอิง EE</span>
+      <nav class="case-group" aria-label="ชุดทดลอง EE01 ถึง EE09">
+        {% for link in case_links %}
+          <a class="case-link" href="{{ link.url }}">{{ link.code }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+  </section>
+
+  {% if error %}
+    <div class="alert error" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <section class="card form-card">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Input Parameters</p>
+        <h2>{{ device_label }} · {{ bias_label }}</h2>
+      </div>
+      <p class="unit-note">หน่วยทั้งระบบ V · kΩ · mA · K [mA/V²]</p>
+    </div>
+
+    <form method="post" action="/" novalidate>
+      <input type="hidden" name="device" value="{{ device }}">
+      <input type="hidden" name="bias" value="{{ bias }}">
+
+      <fieldset>
+        <legend>พารามิเตอร์อุปกรณ์</legend>
+        <div class="field-grid">
+          {% if device in ('jfet', 'dmos') %}
+            {{ input_field('idss_ma', 'IDSS', 'mA', values) }}
+            {{ input_field('vp_v', 'VP = VGS(off)', 'V', values) }}
+          {% else %}
+            {{ input_field('vt_v', 'VT', 'V', values) }}
+            {{ input_field('k_ma_per_v2', 'K', 'mA/V²', values) }}
+          {% endif %}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>พารามิเตอร์วงจร</legend>
+        <div class="field-grid">
+          {{ input_field('vdd_v', 'VDD', 'V', values) }}
+          {{ input_field('rd_kohm', 'RD', 'kΩ', values) }}
+
+          {% if bias == 'fixed' %}
+            {{ input_field('vg_v', 'VG', 'V', values) }}
+          {% elif bias == 'self' %}
+            {{ input_field('rs_kohm', 'RS', 'kΩ', values) }}
+          {% elif bias == 'divider' %}
+            {{ input_field('rs_kohm', 'RS', 'kΩ', values) }}
+            {{ input_field('r1_kohm', 'R1', 'kΩ', values) }}
+            {{ input_field('r2_kohm', 'R2', 'kΩ', values) }}
+          {% endif %}
+        </div>
+
+        {% if bias == 'fixed' %}
+          <p class="hint">Fixed Bias: Source ต่อลงกราวด์ · VGS = VG</p>
+        {% elif bias == 'self' %}
+          <p class="hint">Self-Bias: Gate ต่อลงกราวด์ผ่าน RG · VGS = −ID·RS</p>
+        {% elif bias == 'divider' %}
+          <p class="hint">Voltage-Divider Bias: VG = VDD·R2/(R1+R2) · VGS = VG − ID·RS</p>
+        {% elif bias == 'feedback' %}
+          <p class="hint">Drain-to-Gate Feedback: Source ต่อลงกราวด์ · Gate ต่อ Drain ผ่าน RG (ไม่มีกระแส DC ใน RG) · VGS = VD = VDD − ID·RD</p>
+        {% endif %}
+      </fieldset>
+
+      <div class="form-actions">
+        <button type="submit" class="primary-btn">คำนวณ Q-Point</button>
+      </div>
+    </form>
+  </section>
+
+  {% if result %}
+  <section id="result" class="card result-card">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Q-Point Result</p>
+        <h2>{{ device_label }} · {{ bias_label }}</h2>
+      </div>
+      <span class="status-badge status-{{ result.status | lower | replace(' ', '-') }}">{{ result.status }}</span>
+    </div>
+
+    {% if result.warning %}
+      <div class="alert warning" role="alert"><strong>WARNING:</strong> {{ result.warning }}</div>
+    {% endif %}
+
+    <div class="value-grid">
+      <table class="value-table">
+        <caption>Q-Point</caption>
+        <tbody>
+          <tr>
+            <th scope="row">IDQ</th>
+            <td><span data-field="idq_ma">{{ result.idq_ma | fmt3 }}</span> <span class="unit">mA</span></td>
+          </tr>
+          <tr>
+            <th scope="row">VGSQ</th>
+            <td><span data-field="vgsq_v">{{ result.vgsq_v | fmt3 }}</span> <span class="unit">V</span></td>
+          </tr>
+          <tr>
+            <th scope="row">VDSQ</th>
+            <td><span data-field="vdsq_v">{{ result.vdsq_v | fmt3 }}</span> <span class="unit">V</span></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="value-table">
+        <caption>Node Voltages (อ้างอิงกราวด์)</caption>
+        <tbody>
+          <tr>
+            <th scope="row">VG</th>
+            <td><span data-field="vg_v">{{ result.vg_v | fmt3 }}</span> <span class="unit">V</span></td>
+          </tr>
+          <tr>
+            <th scope="row">VS</th>
+            <td><span data-field="vs_v">{{ result.vs_v | fmt3 }}</span> <span class="unit">V</span></td>
+          </tr>
+          <tr>
+            <th scope="row">VD</th>
+            <td><span data-field="vd_v">{{ result.vd_v | fmt3 }}</span> <span class="unit">V</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    {% if result.equations %}
+      <details class="equations" open>
+        <summary>สมการและค่าที่แทน</summary>
+        <ul class="equation-list">
+          {% for line in result.equations %}
+            <li>{{ line }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if graphs %}
+  <section id="graphs" class="card">
+    <p class="eyebrow">Graphical Analysis</p>
+    <h2>กราฟจุดตัดและโหลดไลน์</h2>
+    <div class="graph-grid">
+      <figure class="graph-card">
+        <figcaption>Transfer Characteristic &amp; Bias Line</figcaption>
+        <div class="svg-wrap">{{ graphs.transfer | safe }}</div>
+      </figure>
+      <figure class="graph-card">
+        <figcaption>DC Drain Load Line</figcaption>
+        <div class="svg-wrap">{{ graphs.load | safe }}</div>
+      </figure>
+    </div>
+    <p class="hint">Transfer Curve ใช้แกน VGS–ID ส่วน Drain Load Line ใช้แกน VDS–ID — จุด Q ต้องตรงกับตารางตัวเลขด้านบน</p>
+  </section>
+  {% endif %}
+
+  {% if schematic_svg %}
+  <section id="schematic" class="card">
+    <p class="eyebrow">Circuit Schematic</p>
+    <h2>{{ device_label }} · {{ bias_label }}</h2>
+    <div class="svg-wrap schematic-wrap">{{ schematic_svg | safe }}</div>
+  </section>
+  {% endif %}
+</main>
+
+<footer class="footer">
+  <div class="shell">jfet-analyzer · Lab 06 · หน่วย V / kΩ / mA / mA·V⁻²</div>
+</footer>
+</body>
+</html>
